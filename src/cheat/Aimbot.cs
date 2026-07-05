@@ -32,6 +32,10 @@ namespace Osussist.src.cheat
                         new Lazer(SDK).Loop();
                     }
                 }
+                else
+                {
+                    Thread.Sleep(10);
+                }
             }
         }
     }

@@ -24,7 +24,7 @@ namespace Osussist.src.cheat
         private Logger logger = Logger.LoggingInstance;
         private OsuSDK SDK { get; set; }
 
-        public static Beatmap CurrentBeatmap { get; private set; }
+        public static Beatmap? CurrentBeatmap { get; private set; }
         private PlayStyles PlayStyle;
         private int HitWin50;
         private int HitWin100;
@@ -38,14 +38,14 @@ namespace Osussist.src.cheat
         private bool ShouldAlternate;
         private bool ShouldStartAlternate;
 
-        private InputSimulator InputSim;
+        private InputSimulator? InputSim;
         private VirtualKeyCode PrimaryKey;
         private VirtualKeyCode SecondaryKey;
 
         private int SongIndex;
         private bool IsHit;
         private VirtualKeyCode CurrentKey;
-        private HitObject CurrentHitObject;
+        private HitObject? CurrentHitObject;
         private int LastHitTime;
         private int LastHitScan;
         private Vector2 LastOnNotePos = Vector2.Zero;
@@ -59,6 +59,9 @@ namespace Osussist.src.cheat
         {
             get
             {
+                if (CurrentBeatmap == null)
+                    return 0f;
+
                 return SDK.GetHitObjectRadius(CurrentBeatmap);
             }
         }
@@ -67,16 +70,27 @@ namespace Osussist.src.cheat
         {
             get
             {
+                if (!IsBeatmapReady())
+                    return -1;
+
+                Beatmap beatmap = CurrentBeatmap!;
                 int currentTime = SDK.CurrentTime;
-                for (int i = 0; i < CurrentBeatmap.HitObjects.Count; i++)
+                for (int i = 0; i < beatmap.HitObjects.Count; i++)
                 {
-                    if (CurrentBeatmap.HitObjects[i].StartTime >= currentTime)
+                    if (beatmap.HitObjects[i].StartTime >= currentTime)
                     {
                         return i;
                     }
                 }
-                return CurrentBeatmap.HitObjects.Count;
+                return beatmap.HitObjects.Count;
             }
+        }
+
+        private bool IsBeatmapReady()
+        {
+            return CurrentBeatmap != null
+                && CurrentBeatmap.HitObjects != null
+                && CurrentBeatmap.HitObjects.Count > 0;
         }
 
         public Relax(OsuSDK givenSDK)
@@ -88,24 +102,32 @@ namespace Osussist.src.cheat
         {
             while (true)
             {
+                if (!SDK.isPlaying)
+                {
+                    Thread.Sleep(10);
+                    continue;
+                }
+
                 if (SDK.isPlaying)
                 {
                     CurrentBeatmap = SDK.CurrentBeatmap;
-                    if (CurrentBeatmap == null)
+                    if (!IsBeatmapReady())
                     {
                         logger.Error("Relax", $"CurrentBeatmap returned null, resetting database and relax");
+                        Thread.Sleep(250);
                         continue;
                     }
-                    else if (LastBeatmapId != CurrentBeatmap.MetadataSection.BeatmapID)
+                    Beatmap beatmap = CurrentBeatmap!;
+                    if (LastBeatmapId != beatmap.MetadataSection.BeatmapID)
                     {
-                        LastBeatmapId = CurrentBeatmap.MetadataSection.BeatmapID;
-                        logger.Info("Relax", $"Loaded beatmap: {CurrentBeatmap.MetadataSection.Artist} - {CurrentBeatmap.MetadataSection.Title} [{CurrentBeatmap.MetadataSection.Version}]");
+                        LastBeatmapId = beatmap.MetadataSection.BeatmapID;
+                        logger.Info("Relax", $"Loaded beatmap: {beatmap.MetadataSection.Artist} - {beatmap.MetadataSection.Title} [{beatmap.MetadataSection.Version}]");
                     }
 
                     PlayStyle = Config.config.relaxsettings.playstyle;
-                    HitWin50 = SDK.HitWindow50(CurrentBeatmap.DifficultySection.OverallDifficulty);
-                    HitWin100 = SDK.HitWindow100(CurrentBeatmap.DifficultySection.OverallDifficulty);
-                    HitWin300 = SDK.HitWindow300(CurrentBeatmap.DifficultySection.OverallDifficulty);
+                    HitWin50 = SDK.HitWindow50(beatmap.DifficultySection.OverallDifficulty);
+                    HitWin100 = SDK.HitWindow100(beatmap.DifficultySection.OverallDifficulty);
+                    HitWin300 = SDK.HitWindow300(beatmap.DifficultySection.OverallDifficulty);
                     HitScanMultiplier = Config.config.relaxsettings.hitscanmultiplier;
                     HitScanMaxDistance = Config.config.relaxsettings.hitscanmaxdistance;
                     HitScanRadiusAdd = (float)Config.config.relaxsettings.hitscanradiusadd;
@@ -119,10 +141,18 @@ namespace Osussist.src.cheat
                     SecondaryKey = Config.config.keybindings.secondarykey;
 
                     ResetLoop();
+                    if (CurrentHitObject == null)
+                    {
+                        Thread.Sleep(250);
+                        continue;
+                    }
 
                     int actualTime = 0;
 
-                    while ((SDK.isGameFocused && !SDK.isPaused) && SongIndex < CurrentBeatmap.HitObjects.Count)
+                    while ((SDK.isGameFocused && !SDK.isPaused)
+                        && SongIndex >= 0
+                        && SongIndex < beatmap.HitObjects.Count
+                        && CurrentHitObject != null)
                     {
                         if (WasReleased)
                             WasReleased = false;
@@ -150,8 +180,9 @@ namespace Osussist.src.cheat
                         {
                             logger.Info("Relax", "Game is not playing, stopping relax");
                             IsHit = false;
-                            ResetLoop();
                             ReleaseKeys();
+                            CurrentHitObject = null;
+                            break;
                         }
                         else
                         {
@@ -161,10 +192,12 @@ namespace Osussist.src.cheat
                                 logger.Debug("Relax", "Detected time travel, resetting relax");
                                 ResetLoop();
                                 ReleaseKeys();
+                                if (CurrentHitObject == null)
+                                    break;
                             }
                             else
                             {
-                                if (possibleTime >= CurrentHitObject.StartTime - HitWin50)
+                                if (CurrentHitObject != null && possibleTime >= CurrentHitObject.StartTime - HitWin50)
                                 {
                                     logger.Debug("Relax", $"Hit hitobject at {CurrentHitObject.StartTime}ms");
                                     HitScanResult hitScanResult = GetHitScan(SongIndex);
@@ -222,7 +255,7 @@ namespace Osussist.src.cheat
                         ReleaseKeys();
                         WasReleased = true;
                     }
-                    while (!SDK.isPaused || !SDK.isGameFocused)
+                    while (SDK.isPaused || !SDK.isGameFocused)
                     {
                         Thread.Sleep(5);
                     }
@@ -234,11 +267,29 @@ namespace Osussist.src.cheat
         {
             try
             {
+                if (!IsBeatmapReady())
+                {
+                    SongIndex = -1;
+                    IsHit = false;
+                    CurrentHitObject = null;
+                    logger.Warning("Relax", "Cannot reset relax loop because no beatmap or hitobjects are loaded.");
+                    return;
+                }
+
+                Beatmap beatmap = CurrentBeatmap!;
                 SongIndex = ClosestHitObjectIndex;
+                if (SongIndex < 0 || SongIndex >= beatmap.HitObjects.Count)
+                {
+                    IsHit = false;
+                    CurrentHitObject = null;
+                    logger.Warning("Relax", "No upcoming hitobjects found for the current song time.");
+                    return;
+                }
+
                 IsHit = false;
                 CurrentKey = PrimaryKey;
-                CurrentHitObject = CurrentBeatmap.HitObjects[SongIndex];
-                LastHitTime = -CurrentBeatmap.GeneralSection.AudioLeadIn;
+                CurrentHitObject = beatmap.HitObjects[SongIndex];
+                LastHitTime = -beatmap.GeneralSection.AudioLeadIn;
                 UpdateAlternate();
                 HitObjectTimings = RandomizeHitObjectTimings(SongIndex);
             }
@@ -250,8 +301,16 @@ namespace Osussist.src.cheat
 
         private void UpdateAlternate()
         {
-            HitObject hitObject = (SongIndex > 0) ? CurrentBeatmap.HitObjects[SongIndex - 1] : null;
-            HitObject hitObject2 = (SongIndex + 1 < CurrentBeatmap.HitObjects.Count) ? CurrentBeatmap.HitObjects[SongIndex + 1] : null;
+            if (!IsBeatmapReady() || CurrentHitObject == null || SongIndex < 0)
+            {
+                ShouldStartAlternate = false;
+                ShouldAlternate = false;
+                CurrentKey = PrimaryKey;
+                return;
+            }
+
+            Beatmap beatmap = CurrentBeatmap!;
+            HitObject? hitObject = (SongIndex > 0) ? beatmap.HitObjects[SongIndex - 1] : null;
             if (hitObject != null)
             {
                 float timeDifference = CurrentHitObject.StartTime - hitObject.EndTime;
@@ -283,18 +342,32 @@ namespace Osussist.src.cheat
 
         private void NextObject()
         {
-            int tempIndex = SongIndex;
-            SongIndex = tempIndex + 1;
-            if (SongIndex < CurrentBeatmap.HitObjects.Count)
+            if (!IsBeatmapReady())
             {
-                CurrentHitObject = CurrentBeatmap.HitObjects[SongIndex];
+                SongIndex = -1;
+                CurrentHitObject = null;
+                return;
+            }
+
+            Beatmap beatmap = CurrentBeatmap!;
+            SongIndex++;
+            if (SongIndex < beatmap.HitObjects.Count)
+            {
+                CurrentHitObject = beatmap.HitObjects[SongIndex];
                 UpdateAlternate();
                 HitObjectTimings = RandomizeHitObjectTimings(SongIndex);
+            }
+            else
+            {
+                CurrentHitObject = null;
             }
         }
 
         private void ReleaseKeys()
         {
+            if (InputSim == null)
+                return;
+
             InputSim.Keyboard.KeyUp(PrimaryKey);
             InputSim.Keyboard.KeyUp(SecondaryKey);
             InputSim.Mouse.LeftButtonUp();
@@ -303,7 +376,14 @@ namespace Osussist.src.cheat
 
         private HitScanResult GetHitScan(int index)
         {
-            HitObject hitObject = CurrentBeatmap.HitObjects[index];
+            if (!IsBeatmapReady())
+                return HitScanResult.Wait;
+
+            Beatmap beatmap = CurrentBeatmap!;
+            if (index < 0 || index >= beatmap.HitObjects.Count)
+                return HitScanResult.Wait;
+
+            HitObject hitObject = beatmap.HitObjects[index];
             if (Config.config.relaxsettings.hardrockenabled || hitObject is Spinner)
                 return HitScanResult.CanHit;
 
@@ -337,6 +417,13 @@ namespace Osussist.src.cheat
 
         private ValueTuple<int, int> RandomizeHitObjectTimings(int index)
         {
+            if (!IsBeatmapReady())
+                return (0, 0);
+
+            Beatmap beatmap = CurrentBeatmap!;
+            if (index < 0 || index >= beatmap.HitObjects.Count)
+                return (0, 0);
+
             float timingAdjustmentFactor = random.NextFloat(1.0f, 1.2f);
             int timingOffset;
             if (Logic.isHitKeyPressed)
@@ -353,7 +440,7 @@ namespace Osussist.src.cheat
                 }
             }
             int timingValue = random.Next(HitWin300, HitWin300 * 2);
-            int additionalTiming = (CurrentBeatmap.HitObjects[index] is HitCircle)
+            int additionalTiming = (beatmap.HitObjects[index] is HitCircle)
                 ? timingValue
                 : random.Next(-HitWin300 / 2, HitWin300 * 2 + 1);
             additionalTiming += random.Next(-HitWin300 / 3, HitWin300 / 3 + 1);

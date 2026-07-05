@@ -19,9 +19,9 @@ namespace Osussist.src.cheat.aimbot
 		private int HitWin300;
 		private int SongIndex;
 		private int LastHitTime;
-		private Beatmap CurrentBeatmap;
+		private Beatmap? CurrentBeatmap;
 		private int LastBeatmapId = -99;
-		private HitObject CurrentHitObject;
+		private HitObject? CurrentHitObject;
 		private Vector2 LastOnNotePos = Vector2.Zero;
 
 		public Stable(OsuSDK givenSDK)
@@ -35,51 +35,80 @@ namespace Osussist.src.cheat.aimbot
 		{
 			get
 			{
+				if (!IsBeatmapReady())
+					return -1;
+
+				Beatmap beatmap = CurrentBeatmap!;
 				int currentTime = SDK.CurrentTime;
-				for (int i = 0; i < CurrentBeatmap.HitObjects.Count; i++)
+				for (int i = 0; i < beatmap.HitObjects.Count; i++)
 				{
-					if (CurrentBeatmap.HitObjects[i].StartTime >= currentTime)
+					if (beatmap.HitObjects[i].StartTime >= currentTime)
 					{
 						return i;
 					}
 				}
-				return CurrentBeatmap.HitObjects.Count;
+				return beatmap.HitObjects.Count;
 			}
+		}
+
+		private bool IsBeatmapReady()
+		{
+			return CurrentBeatmap != null
+				&& CurrentBeatmap.HitObjects != null
+				&& CurrentBeatmap.HitObjects.Count > 0;
 		}
 
 		public void Loop()
 		{
 			while (SDK.isGameFocused && !SDK.isPaused)
 			{
+				if (!SDK.isPlaying)
+				{
+					Thread.Sleep(10);
+					continue;
+				}
+
 				if (SDK.isPlaying)
 				{
 					CurrentBeatmap = Relax.CurrentBeatmap;
-					if (CurrentBeatmap == null)
+					if (!IsBeatmapReady())
 					{
 						logger.Info("Aimbot.Stable", "No beatmap loaded, stopping aimbot");
-						ResetLoop();
+						Thread.Sleep(250);
+						continue;
 					}
-					else if (LastBeatmapId != CurrentBeatmap.MetadataSection.BeatmapID)
+					Beatmap beatmap = CurrentBeatmap!;
+					if (LastBeatmapId != beatmap.MetadataSection.BeatmapID)
 					{
-						LastBeatmapId = CurrentBeatmap.MetadataSection.BeatmapID;
-						logger.Info("Aimbot.Stable", $"Loaded beatmap: {CurrentBeatmap.MetadataSection.Artist} - {CurrentBeatmap.MetadataSection.Title} [{CurrentBeatmap.MetadataSection.Version}]");
+						LastBeatmapId = beatmap.MetadataSection.BeatmapID;
+						logger.Info("Aimbot.Stable", $"Loaded beatmap: {beatmap.MetadataSection.Artist} - {beatmap.MetadataSection.Title} [{beatmap.MetadataSection.Version}]");
 					}
-					HitWin50 = SDK.HitWindow50(CurrentBeatmap.DifficultySection.OverallDifficulty);
-					HitWin300 = SDK.HitWindow300(CurrentBeatmap.DifficultySection.OverallDifficulty);
+					HitWin50 = SDK.HitWindow50(beatmap.DifficultySection.OverallDifficulty);
+					HitWin300 = SDK.HitWindow300(beatmap.DifficultySection.OverallDifficulty);
 
 					ResetLoop();
+					if (CurrentHitObject == null)
+					{
+						Thread.Sleep(250);
+						continue;
+					}
 
-					while ((SDK.isGameFocused && !SDK.isPaused) && SongIndex < CurrentBeatmap.HitObjects.Count)
+					while ((SDK.isGameFocused && !SDK.isPaused)
+						&& SongIndex >= 0
+						&& SongIndex < beatmap.HitObjects.Count
+						&& CurrentHitObject != null)
 					{
 						if (!SDK.isPlaying)
 						{
 							logger.Info("Aimbot.Stable", "Game is not playing, stopping aimbot");
-							ResetLoop();
+							CurrentHitObject = null;
+							break;
 						}
 						else if (SDK.isPaused || !SDK.isGameFocused)
 						{
 							logger.Info("Aimbot.Stable", "Game is paused or not focused, stopping aimbot");
-							ResetLoop();
+							CurrentHitObject = null;
+							break;
 						}
 						else
 						{
@@ -88,10 +117,12 @@ namespace Osussist.src.cheat.aimbot
 							{
 								logger.Debug("Aimbot.Stable", "Detected time travel, resetting aimbot");
 								ResetLoop();
+								if (CurrentHitObject == null)
+									break;
 							}
 							else
 							{
-								if (CurrentHitObject != null && SDK != null)
+								if (CurrentHitObject != null)
 								{
 									if (possibleTime >= CurrentHitObject.StartTime - HitWin50)
 									{
@@ -121,11 +152,15 @@ namespace Osussist.src.cheat.aimbot
 								{
 									logger.Debug("Aimbot.Stable", "No hitobject found, resetting aimbot");
 									ResetLoop();
+									if (CurrentHitObject == null)
+										break;
 								}
 							}
 						}
+
+						Thread.Sleep(1);
 					}
-					while (!SDK.isPaused || !SDK.isGameFocused)
+					while (SDK.isPaused || !SDK.isGameFocused)
 					{
 						Thread.Sleep(5);
 					}
@@ -137,9 +172,25 @@ namespace Osussist.src.cheat.aimbot
 		{
 			try
 			{
+				if (!IsBeatmapReady())
+				{
+					SongIndex = -1;
+					CurrentHitObject = null;
+					logger.Warning("Aimbot.Stable", "Cannot reset aimbot loop because no beatmap or hitobjects are loaded.");
+					return;
+				}
+
+				Beatmap beatmap = CurrentBeatmap!;
 				SongIndex = ClosestHitObjectIndex;
-				CurrentHitObject = CurrentBeatmap.HitObjects[SongIndex];
-				LastHitTime = -CurrentBeatmap.GeneralSection.AudioLeadIn;
+				if (SongIndex < 0 || SongIndex >= beatmap.HitObjects.Count)
+				{
+					CurrentHitObject = null;
+					logger.Warning("Aimbot.Stable", "No upcoming hitobjects found for the current song time.");
+					return;
+				}
+
+				CurrentHitObject = beatmap.HitObjects[SongIndex];
+				LastHitTime = -beatmap.GeneralSection.AudioLeadIn;
 			}
 			catch (Exception e)
 			{
@@ -149,11 +200,22 @@ namespace Osussist.src.cheat.aimbot
 
 		private void NextObject()
 		{
-			int tempIndex = SongIndex;
-			SongIndex = tempIndex + 1;
-			if (SongIndex < CurrentBeatmap.HitObjects.Count)
+			if (!IsBeatmapReady())
 			{
-				CurrentHitObject = CurrentBeatmap.HitObjects[SongIndex];
+				SongIndex = -1;
+				CurrentHitObject = null;
+				return;
+			}
+
+			Beatmap beatmap = CurrentBeatmap!;
+			SongIndex++;
+			if (SongIndex < beatmap.HitObjects.Count)
+			{
+				CurrentHitObject = beatmap.HitObjects[SongIndex];
+			}
+			else
+			{
+				CurrentHitObject = null;
 			}
 		}
 
