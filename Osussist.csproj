@@ -6,7 +6,10 @@
 		<Nullable>enable</Nullable>
 		<LangVersion>10.0</LangVersion>
 		<Platforms>AnyCPU;x86</Platforms>
+		<PlatformTarget>x86</PlatformTarget>
+		<Prefer32Bit>true</Prefer32Bit>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
 		<ApplicationIcon>src\gui\assets\osussist.ico</ApplicationIcon>
 	</PropertyGroup>
 	<ItemGroup>
@@ -20,7 +23,8 @@
 	  <PackageReference Include="OpenCvSharp4.Extensions" Version="4.10.0.20240616" />
 	  <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20240616" />
 	  <PackageReference Include="OsuParsers" Version="1.7.2" />
-	  <PackageReference Include="System.Numerics.Vectors" Version="4.5.0" />
+	  <PackageReference Include="System.Resources.Extensions" Version="10.0.0" />
+	  <PackageReference Include="System.Numerics.Vectors" Version="4.6.1" />
 	</ItemGroup>
 	<ItemGroup>
 	  <Reference Include="System.Drawing.Design" />

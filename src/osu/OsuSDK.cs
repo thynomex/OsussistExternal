@@ -139,21 +139,48 @@ namespace Osussist.src.osu
             }
         }
 
-        public Beatmap CurrentBeatmap
+        public Beatmap? CurrentBeatmap
         {
             get
             {
-                OsuManager.DataManager.UpdateDatabase();
-                DbBeatmap dbBeatmap = OsuManager.DataManager.Database.Beatmaps.Find((DbBeatmap b) => b.MD5Hash == MapHash);
-                if (dbBeatmap != null)
+                try
                 {
-                    return BeatmapDecoder.Decode(SongsPath + dbBeatmap.FolderName + "\\" + dbBeatmap.FileName);
+                    string currentMapHash = MapHash;
+                    if (string.IsNullOrWhiteSpace(currentMapHash))
+                    {
+                        logger.Warning("SDK.OsuSDK", "Current beatmap hash is empty. Start a map before enabling modules.");
+                        return null;
+                    }
+
+                    OsuManager.DataManager.UpdateDatabase();
+                    DbBeatmap dbBeatmap = OsuManager.DataManager.Database?.Beatmaps?.Find((DbBeatmap b) => b.MD5Hash == currentMapHash);
+                    if (dbBeatmap != null)
+                    {
+                        string beatmapPath = Path.Combine(SongsPath, dbBeatmap.FolderName, dbBeatmap.FileName);
+                        if (!File.Exists(beatmapPath))
+                        {
+                            logger.Error("SDK.OsuSDK", $"Beatmap exists in osu!.db but the file was not found: {beatmapPath}");
+                            return null;
+                        }
+
+                        return BeatmapDecoder.Decode(beatmapPath);
+                    }
+
+                    var beatmapTuple = NewBeatmaps.Find((x) => x.MD5 == currentMapHash);
+                    if (!string.IsNullOrWhiteSpace(beatmapTuple.PathToBeatmap) && File.Exists(beatmapTuple.PathToBeatmap))
+                    {
+                        logger.Debug("SDK.OsuSDK", $"Beatmap found in new beatmaps: {beatmapTuple.PathToBeatmap}");
+                        return BeatmapDecoder.Decode(beatmapTuple.PathToBeatmap);
+                    }
+
+                    int databaseCount = OsuManager.DataManager.Database?.Beatmaps?.Count ?? 0;
+                    logger.Warning("SDK.OsuSDK", $"Beatmap hash {currentMapHash} was not found in osu!.db or newly imported beatmaps. Database beatmaps loaded: {databaseCount}");
+                    return null;
                 }
-                else
+                catch (Exception e)
                 {
-                    ValueTuple<string, string> beatmapTuple = NewBeatmaps.Find((x) => x.MD5 == MapHash);
-                    logger.Debug("SDK.OsuSDK", $"Beatmap found in new beatmaps: {beatmapTuple.Item2}");
-                    return BeatmapDecoder.Decode(beatmapTuple.Item2);
+                    logger.Error("SDK.OsuSDK", $"Failed to resolve current beatmap: {e.Message}");
+                    return null;
                 }
             }
         }
@@ -180,10 +207,10 @@ namespace Osussist.src.osu
             {
                 try
                 {
-                    ValueTuple<string, string> beatmap = new ValueTuple<string, string>(OsuCrypto.GetMD5String(File.ReadAllBytes(path)), path);
+                    var beatmap = (MD5: OsuCrypto.GetMD5String(File.ReadAllBytes(path)), PathToBeatmap: path);
                     if (NewBeatmaps.Exists((x) => x.MD5 == beatmap.Item1))
                     {
-                        NewBeatmaps.RemoveAll(beatmap => beatmap.MD5 == beatmap.Item1);
+                        NewBeatmaps.RemoveAll((x) => x.MD5 == beatmap.MD5);
                     }
                     this.NewBeatmaps.Add(beatmap);
                 }
